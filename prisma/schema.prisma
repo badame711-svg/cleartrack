@@ -1,0 +1,448 @@
+generator client {
+    provider = "prisma-client-js"
+    binaryTargets = ["native", "linux-musl-arm64-openssl-3.0.x"]
+    output = "/home/ubuntu/cleartrack/nextjs_space/node_modules/.prisma/client"
+}
+
+datasource db {
+    provider = "postgresql"
+    url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  admin
+  security
+  recruiter
+  manager
+}
+
+enum CandidateStatus {
+  new
+  forms_sent
+  forms_complete
+  cleared
+}
+
+enum SenderRole {
+  security
+  recruiter
+  manager
+}
+
+enum MessageChannel {
+  app
+  email
+}
+
+enum PersonnelRole {
+  manager
+  recruiter
+  security
+}
+
+enum NotificationMode {
+  immediate
+  hourly_digest
+}
+
+// Phase 22A: candidate vs employee split. Every candidate row is a 'candidate'
+// until an admin/security user explicitly converts it to 'employee'. The column
+// is additive and NOT NULL with a DB-SIDE default (Prisma emits DEFAULT
+// 'candidate' at the table level), so all 16 existing rows adopt 'candidate'
+// with zero backfill — no intakeLinkToken-style scar (no client-side default,
+// no null-constraint window).
+enum PersonType {
+  candidate
+  employee
+}
+
+model User {
+  id            Int       @id @default(autoincrement())
+  name          String
+  email         String    @unique
+  username      String?   @unique
+  passwordHash  String    @map("password_hash")
+  role          UserRole  @default(recruiter)
+  isActive      Boolean   @default(true) @map("is_active")
+  permissions   Json      @default("[]")
+  lastTwoFaAt   DateTime? @map("last_two_fa_at")
+  lastLoginAt   DateTime? @map("last_login_at")
+  mustChangePassword Boolean @default(false) @map("must_change_password")
+  notificationMode NotificationMode @default(immediate) @map("notification_mode")
+  createdAt     DateTime  @default(now()) @map("created_at")
+
+  candidatesCreated  Candidate[] @relation("CreatedBy")
+  assignments        CandidateRecruiterAssignment[]
+  auditLogs          AuditLog[]
+  twoFactorCodes     TwoFactorCode[]
+  invitationsSent    UserInvitation[] @relation("InvitedByUser")
+  passwordResetTokens PasswordResetToken[]
+  personnelEntries   CandidatePersonnel[]
+  candidateMutes     CandidateMute[]
+  candidateNotes     CandidateNote[] @relation("CandidateNoteAuthor")
+  appSettingsUpdated AppSetting[]
+
+  @@map("users")
+}
+
+model Candidate {
+  id              Int             @id @default(autoincrement())
+  firstName       String          @map("first_name")
+  lastName        String          @map("last_name")
+  preferredName   String?         @map("preferred_name")
+  emailPersonal   String?         @map("email_personal")
+  phone           String?
+  contractName    String?         @map("contract_name")
+  businessUnit    String?         @map("business_unit")
+  clearanceRequired String?       @map("clearance_required")
+  clearanceUpgrade  String?       @map("clearance_upgrade")
+  internalTitle   String?         @map("internal_title")
+  externalTitle   String?         @map("external_title")
+  startDate       DateTime?       @map("start_date")
+  location        String?
+  latitude        Float?
+  longitude       Float?
+  manager         String?
+  timesheetApprover String?       @map("timesheet_approver")
+  processingType  String?         @map("processing_type")
+  specialContingency String?      @map("special_contingency")
+  notes           String?
+  justification   String?
+  personnel       Json            @default("{}") 
+  clearanceMilestones Json        @default("[]") @map("clearance_milestones")
+  securityDocs    Json            @default("[]") @map("security_docs")
+  status          CandidateStatus @default(new)
+  personType      PersonType      @default(candidate) @map("person_type")
+  formsList       Json            @default("[]") @map("forms_list")
+  formsReceived   Json            @default("[]") @map("forms_received")
+  eappInitiatedAt     DateTime?    @map("eapp_initiated_at")
+  eappCompletedAt     DateTime?    @map("eapp_completed_at")
+  adjudicationCompletedAt DateTime? @map("adjudication_completed_at")
+  securityTrainingSentAt    DateTime? @map("security_training_sent_at")
+  securityTrainingCompletedAt DateTime? @map("security_training_completed_at")
+  clearedAt       DateTime?       @map("cleared_at")
+  // Phase 7 Stage 2 NOTE: this column is scheduled for DROP in the teardown
+  // migration, but it is NOT NULL in the live database with no DB-side
+  // default (the uuid default is client-side). It must remain mapped here
+  // until the teardown migration runs, or candidate creation fails with a
+  // null-constraint violation during the deploy→teardown window. Nothing
+  // reads it. Remove this field in the post-teardown schema cleanup.
+  intakeLinkToken String          @unique @default(uuid()) @map("intake_link_token")
+  publicId        String          @unique @default(cuid()) @map("public_id")
+  deletedAt       DateTime?       @map("deleted_at")
+  archivedAt      DateTime?       @map("archived_at")
+  lastActivityAt  DateTime        @default(now()) @map("last_activity_at")
+  geocodeStatus   String?         @map("geocode_status")
+  // Phase 47: scoped intake date (owner-ruled). Nullable, additive, no backfill;
+  // read everywhere via effectiveIntake() = COALESCE(intake_date, created_at).
+  intakeDate      DateTime?       @map("intake_date") @db.Timestamptz(6)
+  createdAt       DateTime        @default(now()) @map("created_at")
+  updatedAt       DateTime        @updatedAt @map("updated_at")
+  createdById     Int?            @map("created_by")
+
+  createdBy       User?           @relation("CreatedBy", fields: [createdById], references: [id])
+  assignments     CandidateRecruiterAssignment[]
+  messages        Message[]
+  autoEmails      AutoEmail[]
+  personnelEntries CandidatePersonnel[]
+  mutes           CandidateMute[]
+  noteEntries     CandidateNote[]
+  milestoneEvents MilestoneEvent[]
+  eappCycles      EappCycle[]
+
+  @@map("candidates")
+}
+
+// Phase 12: security-only staff notes on a candidate. Served ONLY by the
+// dedicated /api/candidates/[id]/notes endpoints (edit-access gated) —
+// never included in the candidate payload, so stripInternalFields is not
+// involved. Soft delete only (deletedAt). No notifications of any kind.
+model CandidateNote {
+  id          String    @id @default(cuid())
+  candidateId Int       @map("candidate_id")
+  authorId    Int?      @map("author_id")
+  authorName  String    @map("author_name")
+  authorEmail String    @map("author_email")
+  body        String
+  editedAt    DateTime? @map("edited_at")
+  deletedAt   DateTime? @map("deleted_at")
+  createdAt   DateTime  @default(now()) @map("created_at")
+  updatedAt   DateTime  @updatedAt @map("updated_at")
+
+  candidate   Candidate @relation(fields: [candidateId], references: [id], onDelete: Cascade)
+  author      User?     @relation("CandidateNoteAuthor", fields: [authorId], references: [id], onDelete: SetNull)
+
+  @@index([candidateId])
+  @@index([authorId])
+  @@map("candidate_notes")
+}
+
+model CandidatePersonnel {
+  id          String        @id @default(cuid())
+  candidateId Int           @map("candidate_id")
+  role        PersonnelRole
+  name        String
+  email       String
+  userId      Int?          @map("user_id")
+  createdAt   DateTime      @default(now()) @map("created_at")
+
+  candidate   Candidate     @relation(fields: [candidateId], references: [id], onDelete: Cascade)
+  user        User?         @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@unique([candidateId, role, email])
+  @@index([email])
+  @@index([userId])
+  @@map("candidate_personnel")
+}
+
+model CandidateMute {
+  id          Int      @id @default(autoincrement())
+  userId      Int      @map("user_id")
+  candidateId Int      @map("candidate_id")
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  candidate   Candidate @relation(fields: [candidateId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, candidateId])
+  @@map("candidate_mutes")
+}
+
+model CandidateRecruiterAssignment {
+  id          Int      @id @default(autoincrement())
+  candidateId Int      @map("candidate_id")
+  recruiterId Int      @map("recruiter_id")
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  candidate   Candidate @relation(fields: [candidateId], references: [id], onDelete: Cascade)
+  recruiter   User      @relation(fields: [recruiterId], references: [id], onDelete: Cascade)
+
+  @@unique([candidateId, recruiterId])
+  @@map("candidate_recruiter_assignments")
+}
+
+model Message {
+  id          Int        @id @default(autoincrement())
+  candidateId Int        @map("candidate_id")
+  senderRole  SenderRole @map("sender_role")
+  senderName  String     @map("sender_name")
+  senderEmail String     @map("sender_email")
+  body        String
+  channel     MessageChannel @default(app)
+  emailMessageId String? @unique @map("email_message_id")
+  mentions    Json       @default("[]")
+  createdAt   DateTime   @default(now()) @map("created_at")
+
+  candidate   Candidate  @relation(fields: [candidateId], references: [id], onDelete: Cascade)
+
+  @@map("messages")
+}
+
+
+model AutoEmail {
+  id           Int       @id @default(autoincrement())
+  candidateId  Int       @map("candidate_id")
+  triggerEvent String    @map("trigger_event")
+  toEmail      String    @map("to_email")
+  subject      String
+  body         String
+  sentAt       DateTime  @default(now()) @map("sent_at")
+  status       String    @default("sent")
+  // Phase 64 (P1): serialized platform/transport response for this send
+  // (httpStatus + truncated raw body). Additive, nullable; historical rows null.
+  platformResponse String? @map("platform_response")
+
+  candidate    Candidate @relation(fields: [candidateId], references: [id], onDelete: Cascade)
+
+  @@map("auto_emails")
+}
+
+model AuditLog {
+  id        Int      @id @default(autoincrement())
+  userId    Int?     @map("user_id")
+  userEmail String   @map("user_email")
+  userName  String?  @map("user_name")
+  action    String
+  category  String   @default("general")
+  details   String?
+  ipAddress String?  @map("ip_address")
+  userAgent String?  @map("user_agent")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  user      User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([userId])
+  @@index([action])
+  @@index([createdAt])
+  @@map("audit_logs")
+}
+
+model UserInvitation {
+  id          Int       @id @default(autoincrement())
+  email       String
+  token       String    @unique @default(uuid())
+  role        UserRole  @default(recruiter)
+  permissions Json      @default("[]")
+  invitedById Int       @map("invited_by")
+  expiresAt   DateTime  @map("expires_at")
+  acceptedAt  DateTime? @map("accepted_at")
+  createdAt   DateTime  @default(now()) @map("created_at")
+
+  invitedBy   User      @relation("InvitedByUser", fields: [invitedById], references: [id])
+
+  @@map("user_invitations")
+}
+
+model MessageReadStatus {
+  id          Int      @id @default(autoincrement())
+  userId      Int      @map("user_id")
+  candidateId Int      @map("candidate_id")
+  lastReadAt  DateTime @map("last_read_at")
+
+  @@unique([userId, candidateId])
+  @@map("message_read_statuses")
+}
+
+model PasswordResetToken {
+  id        Int       @id @default(autoincrement())
+  userId    Int       @map("user_id")
+  token     String    @unique @default(uuid())
+  expiresAt DateTime  @map("expires_at")
+  usedAt    DateTime? @map("used_at")
+  createdAt DateTime  @default(now()) @map("created_at")
+
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("password_reset_tokens")
+}
+
+model TwoFactorCode {
+  id        Int       @id @default(autoincrement())
+  userId    Int       @map("user_id")
+  code      String
+  attempts  Int       @default(0)
+  expiresAt DateTime  @map("expires_at")
+  usedAt    DateTime? @map("used_at")
+  createdAt DateTime  @default(now()) @map("created_at")
+
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("two_factor_codes")
+}
+
+model NotificationQueue {
+  id             Int       @id @default(autoincrement())
+  recipientEmail String    @map("recipient_email")
+  recipientName  String?   @map("recipient_name")
+  userId         Int?      @map("user_id")
+  candidateId    Int       @map("candidate_id")
+  messageIds     Json      @default("[]") @map("message_ids")
+  kind           String    @default("immediate")
+  forced         Boolean   @default(false)
+  sendAfter      DateTime  @map("send_after")
+  sentAt         DateTime? @map("sent_at")
+  status         String    @default("pending")
+  lastError      String?   @map("last_error")
+  createdAt      DateTime  @default(now()) @map("created_at")
+
+  @@index([status, sendAfter])
+  @@index([candidateId, recipientEmail, status])
+  @@map("notification_queue")
+}
+
+// ── Phase 6A requirements enums: DROPPED per C.4 ruling (2026-08-20) ─────────
+// RequirementKind / CompletionType / RequirementStatus removed — zero code
+// references, no columns used these types (zero-row impact). Executed under
+// the sanctioned destructive-schema procedure (first documented use).
+
+// ── Phase 23A: employee milestone events + eAPP cycles ──────────────────────
+// F.2 ruling: KEY IS IDENTITY, LABEL IS DISPLAY. `key` holds a stable
+// snake_case key from lib/employee-milestones.ts (D.7 catalog); labels are
+// looked up at render time. NO label-matching logic may ever be written
+// against these tables. Events are append/edit/soft-delete only (never hard
+// deleted). Milestone marking emits NOTHING (no email, no push, no queue
+// rows) — audit rows only (D.5). The dead Phase 6A enums formerly above were
+// dropped per the C.4 ruling (F.1 no-reuse superseded by removal).
+
+enum EappCycleVariant {
+  upgrade
+  initial
+  continuous_vetting
+}
+
+enum EappCycleState {
+  open
+  closed
+  superseded
+  voided
+}
+
+model MilestoneEvent {
+  id              Int       @id @default(autoincrement())
+  candidateId     Int       @map("candidate_id")
+  key             String
+  eventDate       DateTime  @map("event_date") @db.Date
+  note            String?
+  cycleId         Int?      @map("cycle_id")
+  markedByUserId  Int?      @map("marked_by_user_id")
+  // Phase 25E: optional suspense/follow-up date ("set alert" / awaiting a
+  // document back). Nullable, no default — data-loss-safe promotion. The
+  // alert is IN-APP ONLY (EMITS NOTHING rule: no email, no push, no queue).
+  suspenseDate     DateTime? @map("suspense_date") @db.Date
+  resolvedAt       DateTime? @map("resolved_at")
+  resolvedByUserId Int?      @map("resolved_by_user_id")
+  deletedAt       DateTime? @map("deleted_at")
+  deletedByUserId Int?      @map("deleted_by_user_id")
+  // Phase 41: free-text label for key === 'custom' (record-only, never a
+  // cycle key). Additive nullable, no default — null on every existing row.
+  customLabel     String?   @map("custom_label")
+  createdAt       DateTime  @default(now()) @map("created_at")
+  updatedAt       DateTime  @updatedAt @map("updated_at")
+
+  candidate       Candidate  @relation(fields: [candidateId], references: [id])
+  cycle           EappCycle? @relation("CycleEvents", fields: [cycleId], references: [id])
+  cycleAsInitiated EappCycle? @relation("CycleInitiatedEvent")
+  cycleAsApproved  EappCycle? @relation("CycleApprovedEvent")
+  cycleAsFinal     EappCycle? @relation("CycleFinalEvent")
+
+  @@index([candidateId])
+  @@index([cycleId])
+  @@map("milestone_events")
+}
+
+model EappCycle {
+  id               Int              @id @default(autoincrement())
+  candidateId      Int              @map("candidate_id")
+  variant          EappCycleVariant
+  state            EappCycleState   @default(open)
+  initiatedEventId Int?             @unique @map("initiated_event_id")
+  approvedEventId  Int?             @unique @map("approved_event_id")
+  finalEventId     Int?             @unique @map("final_event_id")
+  createdAt        DateTime         @default(now()) @map("created_at")
+  updatedAt        DateTime         @updatedAt @map("updated_at")
+
+  candidate        Candidate       @relation(fields: [candidateId], references: [id])
+  initiatedEvent   MilestoneEvent? @relation("CycleInitiatedEvent", fields: [initiatedEventId], references: [id])
+  approvedEvent    MilestoneEvent? @relation("CycleApprovedEvent", fields: [approvedEventId], references: [id])
+  finalEvent       MilestoneEvent? @relation("CycleFinalEvent", fields: [finalEventId], references: [id])
+  events           MilestoneEvent[] @relation("CycleEvents")
+
+  @@index([candidateId])
+  @@map("eapp_cycles")
+}
+
+// Phase 80 (owner order, additive): instrument key/value settings. First keys:
+// analytics_layout.candidates / analytics_layout.employees (admin-arranged
+// /analytics section order + widths). No seed rows — a missing row means default.
+model AppSetting {
+  key       String   @id
+  value     Json
+  updatedBy Int?     @map("updated_by")
+  updatedAt DateTime @default(now()) @map("updated_at")
+
+  updatedByUser User? @relation(fields: [updatedBy], references: [id])
+
+  @@map("app_settings")
+}

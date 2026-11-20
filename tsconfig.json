@@ -1,0 +1,59 @@
+{
+  "compilerOptions": {
+    "target": "es2020",
+    "lib": [
+      "dom",
+      "dom.iterable",
+      "es5",
+      "es2020"
+    ],
+    "allowJs": true,
+    "skipLibCheck": true,
+    "strict": false,
+    "noEmit": true,
+    "esModuleInterop": true,
+    "module": "esnext",
+    "moduleResolution": "bundler",
+    "resolveJsonModule": true,
+    "isolatedModules": true,
+    "jsx": "preserve",
+    "incremental": true,
+    "plugins": [
+      {
+        "name": "next"
+      }
+    ],
+    "paths": {
+      "@/*": [
+        "./*"
+      ]
+    }
+  },
+  "include": [
+    "next-env.d.ts",
+    "**/*.ts",
+    "**/*.tsx",
+    ".next/types/**/*.ts",
+    ".build/types/**/*.ts",
+    ".next-pm/types/**/*.ts",
+    ".next-accept/types/**/*.ts",
+    ".next-p3000/types/**/*.ts",
+    ".next-dtest01/types/**/*.ts",
+    ".next-rs1/types/**/*.ts",
+    ".next/32f6fbfe8/types/**/*.ts",
+    ".next/15716ae11a/types/**/*.ts",
+    ".next/cee1934d/types/**/*.ts",
+    ".next/1643e449d/types/**/*.ts",
+    ".next/c4eab63ea/types/**/*.ts",
+    ".next/8b1a02a97/types/**/*.ts"
+  ],
+  "exclude": [
+    "node_modules",
+    "scripts/tmp",
+    "scripts/backfill-phase4a.ts",
+    "scripts/smoke-phase4a-prod.ts",
+    "scripts/smoke-phase4b-prod.ts",
+    "scripts/ui-check-setup.ts",
+    "scripts/ui-check-setup-5a.ts"
+  ]
+}
