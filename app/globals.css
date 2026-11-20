@@ -1,0 +1,98 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --background: 30 10% 95%;
+  --foreground: 220 25% 15%;
+  --card: 0 0% 100%;
+  --card-foreground: 220 25% 15%;
+  --popover: 0 0% 100%;
+  --popover-foreground: 220 25% 15%;
+  --primary: 220 40% 20%;
+  --primary-foreground: 0 0% 100%;
+  --secondary: 30 10% 90%;
+  --secondary-foreground: 220 25% 15%;
+  --muted: 30 10% 92%;
+  --muted-foreground: 220 10% 45%;
+  --accent: 30 10% 88%;
+  --accent-foreground: 220 25% 15%;
+  --destructive: 0 72% 51%;
+  --destructive-foreground: 0 0% 100%;
+  --border: 30 10% 85%;
+  --input: 30 10% 85%;
+  --ring: 220 40% 20%;
+  --radius: 0.625rem;
+  --shadow-sm: 0 1px 2px 0 rgba(0,0,0,0.05);
+  --shadow-md: 0 4px 6px -1px rgba(0,0,0,0.07), 0 2px 4px -2px rgba(0,0,0,0.05);
+  --shadow-lg: 0 10px 15px -3px rgba(0,0,0,0.08), 0 4px 6px -4px rgba(0,0,0,0.04);
+  --duration-fast: 150ms;
+  --duration-normal: 250ms;
+  --duration-slow: 350ms;
+  --chart-1: 142 71% 45%;
+  --chart-2: 38 92% 50%;
+  --chart-3: 0 72% 51%;
+  --chart-4: 220 40% 20%;
+  --chart-5: 262 52% 47%;
+}
+
+[data-hydration-error] { display: none !important; }
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  background: hsl(var(--background));
+  color: hsl(var(--foreground));
+}
+
+.font-heading {
+  font-family: var(--font-display), sans-serif;
+}
+
+.scrollbar-hide::-webkit-scrollbar { display: none; }
+.scrollbar-hide { -ms-overflow-style: none; scrollbar-width: none; }
+
+/* Leaflet map fixes */
+.leaflet-container {
+  width: 100% !important;
+  min-height: 240px;
+}
+.leaflet-tile-pane img {
+  max-width: none !important;
+}
+
+/* Leaflet tooltip styling */
+.leaflet-tooltip-custom {
+  background: white !important;
+  border: 1px solid #E2E8F0 !important;
+  border-radius: 8px !important;
+  padding: 8px 10px !important;
+  box-shadow: none !important; /* MAP-RESTORE §7: hairline card, no shadow */
+}
+.leaflet-tooltip-custom::before {
+  border-top-color: white !important;
+}
+
+/* Accessibility polish (§8.2/§8.4) */
+:focus-visible {
+  outline: 2px solid #1E2A45;
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Phase 38 §B4: progressive recorder reveal — 130ms ease-out, guarded by the
+   motion-safe: variant at the call sites and the reduced-motion block above. */
+@keyframes recorder-reveal {
+  from { opacity: 0; transform: translateY(-2px); }
+  to { opacity: 1; transform: none; }
+}

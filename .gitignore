@@ -1,0 +1,12 @@
+node_modules/
+.next/
+.build/
+.yarn/
+out/
+dist/
+.env
+.env.*
+!.env.example
+*.log
+tsconfig.tsbuildinfo
+.DS_Store
